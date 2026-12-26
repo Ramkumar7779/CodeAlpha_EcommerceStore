@@ -1,20 +1,26 @@
 const express = require("express");
 const cors = require("cors");
 const crypto = require("crypto");
+const path = require("path");
 const { readDb, writeDb } = require("./db");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+const JWT_SECRET = process.env.JWT_SECRET || "rk-dev-secret";
 
 app.use(cors());
 app.use(express.json());
+app.use(express.static(path.join(__dirname, "../../frontend")));
 
 // First run ensures backend/data/db.json is created with initial products
 readDb();
 
 function makeToken(userId) {
-    const payload = Buffer.from(JSON.stringify({ id: userId, iat: Date.now() })).toString("base64url");
-    const sig = crypto.createHmac("sha256", process.env.JWT_SECRET || "rk-dev-secret").update(payload).digest("base64url");
+    const payload = Buffer.from(JSON.stringify({ id: Number(userId), iat: Date.now() })).toString("base64url");
+    const sig = crypto
+        .createHmac("sha256", JWT_SECRET)
+        .update(payload)
+        .digest("base64url");
     return `${payload}.${sig}`;
 }
 
@@ -25,15 +31,51 @@ function hashPassword(password) {
 function getBearerUserId(req) {
     const header = req.headers.authorization || "";
     if (!header.startsWith("Bearer ")) return null;
-    const token = header.slice(7);
-    const [payload] = token.split(".");
-    if (!payload) return null;
+    const token = header.slice(7).trim();
+    const [payload, sig] = token.split(".");
+    if (!payload || !sig) return null;
+
     try {
+        const expectedSig = crypto
+            .createHmac("sha256", JWT_SECRET)
+            .update(payload)
+            .digest("base64url");
+
+        const sigBuf = Buffer.from(sig);
+        const expectedBuf = Buffer.from(expectedSig);
+        if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+            return null;
+        }
+
         const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-        return parsed?.id || null;
+        const id = Number(parsed?.id);
+        return Number.isFinite(id) ? id : null;
     } catch (_) {
         return null;
     }
+}
+
+function requireAuth(req, res, next) {
+    const userId = getBearerUserId(req);
+    if (!userId) {
+        return res.status(401).json({ message: "Please login first." });
+    }
+    req.userId = userId;
+    return next();
+}
+
+function normalizeShipping(rawShipping = {}) {
+    return {
+        name: String(rawShipping.name || "").trim(),
+        phone: String(rawShipping.phone || "").replace(/\D/g, "").slice(-10),
+        address: String(rawShipping.address || "").trim(),
+        city: String(rawShipping.city || "").trim(),
+        pincode: String(rawShipping.pincode || "").replace(/\D/g, "").slice(0, 6)
+    };
+}
+
+function isValidShipping(s) {
+    return Boolean(s.name && s.phone.length === 10 && s.address && s.city && s.pincode.length === 6);
 }
 
 app.get("/api/products", (req, res) => {
@@ -65,7 +107,8 @@ app.post("/api/auth/register", (req, res) => {
         return res.status(409).json({ message: "Account already exists." });
     }
 
-    const user = { id: db.users.length + 1, name, email, passwordHash: hashPassword(password) };
+    const nextId = db.users.reduce((max, u) => Math.max(max, Number(u.id) || 0), 0) + 1;
+    const user = { id: nextId, name, email, passwordHash: hashPassword(password) };
     db.users.push(user);
     writeDb(db);
 
@@ -91,29 +134,59 @@ app.post("/api/auth/login", (req, res) => {
     });
 });
 
-app.get("/api/orders", (req, res) => {
+app.get("/api/auth/me", requireAuth, (req, res) => {
     const db = readDb();
-    const userId = getBearerUserId(req);
-    const filtered = userId ? db.orders.filter((o) => o.userId === userId) : db.orders;
+    const user = db.users.find((u) => Number(u.id) === req.userId);
+    if (!user) {
+        return res.status(404).json({ message: "User not found." });
+    }
+    return res.json({ user: { id: user.id, name: user.name, email: user.email } });
+});
+
+app.get("/api/orders", requireAuth, (req, res) => {
+    const db = readDb();
+    const filtered = (db.orders || []).filter((o) => Number(o.userId) === req.userId);
     return res.json({ orders: filtered });
 });
 
-app.post("/api/orders", (req, res) => {
+app.get("/api/shipping", requireAuth, (req, res) => {
+    const db = readDb();
+    const profiles = db.shippingProfiles || {};
+    const profile = profiles[String(req.userId)] || null;
+    if (profile) {
+        return res.json({ shipping: profile });
+    }
+
+    // Fallback: latest shipping from this user's own orders only
+    const lastOrder = (db.orders || []).find(
+        (o) => Number(o.userId) === req.userId && o.shipping
+    );
+    return res.json({ shipping: lastOrder ? lastOrder.shipping : null });
+});
+
+app.put("/api/shipping", requireAuth, (req, res) => {
+    const rawShipping = req.body?.shipping || req.body || {};
+    const shipping = normalizeShipping(rawShipping);
+
+    if (!isValidShipping(shipping)) {
+        return res.status(400).json({ message: "Shipping fields invalid." });
+    }
+
+    const db = readDb();
+    db.shippingProfiles = db.shippingProfiles || {};
+    db.shippingProfiles[String(req.userId)] = shipping;
+    writeDb(db);
+    return res.json({ shipping });
+});
+
+app.post("/api/orders", requireAuth, (req, res) => {
     const items = Array.isArray(req.body?.items) ? req.body.items : [];
     if (!items.length) {
         return res.status(400).json({ message: "Cart items missing." });
     }
 
-    const rawShipping = req.body?.shipping || {};
-    const shipping = {
-        name: String(rawShipping.name || "").trim(),
-        phone: String(rawShipping.phone || "").replace(/\D/g, "").slice(-10),
-        address: String(rawShipping.address || "").trim(),
-        city: String(rawShipping.city || "").trim(),
-        pincode: String(rawShipping.pincode || "").replace(/\D/g, "").slice(0, 6)
-    };
-
-    if (!shipping.name || shipping.phone.length !== 10 || !shipping.address || !shipping.city || shipping.pincode.length !== 6) {
+    const shipping = normalizeShipping(req.body?.shipping || {});
+    if (!isValidShipping(shipping)) {
         return res.status(400).json({ message: "Shipping fields invalid." });
     }
 
@@ -143,7 +216,7 @@ app.post("/api/orders", (req, res) => {
 
     const order = {
         id: Date.now(),
-        userId: getBearerUserId(req) || "guest",
+        userId: req.userId,
         items: normalizedItems,
         shipping,
         total: computedTotal,
@@ -151,21 +224,23 @@ app.post("/api/orders", (req, res) => {
         date: new Date().toLocaleDateString()
     };
 
+    db.shippingProfiles = db.shippingProfiles || {};
+    db.shippingProfiles[String(req.userId)] = shipping;
+    db.orders = db.orders || [];
     db.orders.unshift(order);
     writeDb(db);
     return res.status(201).json({ order });
 });
 
-app.post("/api/orders/:id/cancel", (req, res) => {
+app.post("/api/orders/:id/cancel", requireAuth, (req, res) => {
     const orderId = Number(req.params.id);
     const db = readDb();
-    const order = db.orders.find((o) => Number(o.id) === orderId);
+    const order = (db.orders || []).find((o) => Number(o.id) === orderId);
     if (!order) {
         return res.status(404).json({ message: "Order not found." });
     }
 
-    const userId = getBearerUserId(req);
-    if (userId && order.userId && order.userId !== "guest" && order.userId !== userId) {
+    if (Number(order.userId) !== req.userId) {
         return res.status(403).json({ message: "Not allowed to cancel this order." });
     }
 

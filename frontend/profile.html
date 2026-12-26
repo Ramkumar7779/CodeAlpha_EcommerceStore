@@ -43,6 +43,11 @@
             if (el) el.textContent = text || "";
         }
 
+        function getUserOrdersKey(user) {
+            const id = user?.id ?? user?.email ?? "guest";
+            return `rk_orders_${id}`;
+        }
+
         function formatShipping(shipping) {
             if (!shipping || typeof shipping !== "object") return "Not provided";
             const parts = [
@@ -84,35 +89,6 @@
                     }).join("")}
                 </div>
             `;
-        }
-
-        function mergeOrders(serverOrders, localOrders) {
-            const localMap = new Map();
-            for (const lo of localOrders || []) {
-                localMap.set(String(lo.id), lo);
-            }
-
-            const merged = [];
-            const seen = new Set();
-
-            for (const so of serverOrders || []) {
-                const key = String(so.id);
-                seen.add(key);
-                const lo = localMap.get(key);
-                const status = lo?.status === "Cancelled" || so.status === "Cancelled"
-                    ? "Cancelled"
-                    : (so.status || lo?.status || "Placed");
-                merged.push({ ...lo, ...so, status });
-            }
-
-            for (const lo of localOrders || []) {
-                const key = String(lo.id);
-                if (!seen.has(key)) {
-                    merged.push(lo);
-                }
-            }
-
-            return merged;
         }
 
         function renderOrdersList() {
@@ -158,47 +134,56 @@
             setOrdersMsg("");
             if (btn) btn.disabled = true;
 
-            const { token } = getAuth();
-            let updatedOrder = null;
-            let serverFailed = false;
-
-            try {
-                const headers = { "Content-Type": "application/json" };
-                if (token) headers.Authorization = `Bearer ${token}`;
-                const baseUrl = typeof API_BASE !== "undefined" ? API_BASE : "http://localhost:5000/api";
-                const url = `${baseUrl}/orders/${encodeURIComponent(orderId)}/cancel`;
-                const res = await fetch(url, { method: "POST", headers });
-                const data = await res.json().catch(() => ({}));
-                if (res.ok) {
-                    updatedOrder = data.order || null;
-                } else {
-                    serverFailed = true;
-                    setOrdersMsg(`Cancel failed (${res.status}): ${data.message || "Error"}`);
-                }
-            } catch (err) {
-                serverFailed = true;
-                setOrdersMsg(`Network/CORS error: ${err?.message || "Server unreachable"}`);
+            const { token, user } = getAuth();
+            if (!token || !user) {
+                location.href = "auth.html";
+                return;
             }
 
-            currentOrders = currentOrders.map((o) => {
-                if (String(o.id) !== String(orderId)) return o;
-                return updatedOrder || { ...o, status: "Cancelled" };
-            });
+            try {
+                const baseUrl = typeof API_BASE !== "undefined" ? API_BASE : "http://localhost:5000/api";
+                const url = `${baseUrl}/orders/${encodeURIComponent(orderId)}/cancel`;
+                const res = await fetch(url, {
+                    method: "POST",
+                    headers: typeof authHeaders === "function"
+                        ? authHeaders()
+                        : { "Content-Type": "application/json", Authorization: `Bearer ${token}` }
+                });
+                const data = await res.json().catch(() => ({}));
 
-            localStorage.setItem("rk_orders", JSON.stringify(currentOrders));
-            renderOrdersList();
+                if (!res.ok) {
+                    if (btn) btn.disabled = false;
+                    setOrdersMsg(`Cancel failed (${res.status}): ${data.message || "Error"}`);
+                    return;
+                }
 
-            if (typeof showToast === "function") {
-                showToast(serverFailed ? "Cancelled locally" : "Order cancelled");
+                const updatedOrder = data.order || null;
+                currentOrders = currentOrders.map((o) => {
+                    if (String(o.id) !== String(orderId)) return o;
+                    return updatedOrder || { ...o, status: "Cancelled" };
+                });
+
+                localStorage.setItem(getUserOrdersKey(user), JSON.stringify(currentOrders));
+                renderOrdersList();
+
+                if (typeof showToast === "function") {
+                    showToast("Order cancelled");
+                }
+            } catch (err) {
+                if (btn) btn.disabled = false;
+                setOrdersMsg(`Network/CORS error: ${err?.message || "Server unreachable"}`);
             }
         }
 
         document.addEventListener("DOMContentLoaded", async () => {
             const { token, user } = getAuth();
-            if (!user) {
+            if (!token || !user) {
                 location.href = "auth.html";
                 return;
             }
+
+            // Remove legacy shared key so old cross-user orders never linger
+            localStorage.removeItem("rk_orders");
 
             document.getElementById("profile-info").innerHTML = `
                 <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -217,24 +202,34 @@
                 if (orderId) cancelOrder(orderId, btn);
             });
 
-            const localOrders = JSON.parse(localStorage.getItem("rk_orders") || "[]");
-            currentOrders = localOrders;
+            const userOrdersKey = getUserOrdersKey(user);
+            currentOrders = JSON.parse(localStorage.getItem(userOrdersKey) || "[]");
+            renderOrdersList();
 
             try {
-                const headers = {};
-                if (token) headers.Authorization = `Bearer ${token}`;
                 const baseUrl = typeof API_BASE !== "undefined" ? API_BASE : "http://localhost:5000/api";
-                const res = await fetch(`${baseUrl}/orders`, { headers });
+                const res = await fetch(`${baseUrl}/orders`, {
+                    headers: typeof authHeaders === "function"
+                        ? authHeaders()
+                        : { Authorization: `Bearer ${token}` }
+                });
+                if (res.status === 401) {
+                    logout();
+                    return;
+                }
                 if (res.ok) {
                     const data = await res.json();
                     if (Array.isArray(data.orders)) {
-                        currentOrders = mergeOrders(data.orders, localOrders);
-                        localStorage.setItem("rk_orders", JSON.stringify(currentOrders));
+                        currentOrders = data.orders;
+                        localStorage.setItem(userOrdersKey, JSON.stringify(currentOrders));
+                        renderOrdersList();
                     }
+                } else {
+                    setOrdersMsg("Could not refresh orders from server.");
                 }
-            } catch (_) {}
-
-            renderOrdersList();
+            } catch (_) {
+                setOrdersMsg("Server unreachable; showing cached orders for this account.");
+            }
         });
     </script>
 </body>

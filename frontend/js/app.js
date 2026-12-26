@@ -25,12 +25,30 @@ function showToast(msg) {
     toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
 }
 
+function getAuth() {
+    return {
+        token: localStorage.getItem("rk_token"),
+        user: JSON.parse(localStorage.getItem("rk_user") || "null")
+    };
+}
+
+function setAuth(token, user) {
+    localStorage.setItem("rk_token", token);
+    localStorage.setItem("rk_user", JSON.stringify(user));
+}
+
+function getCartKey() {
+    const { user } = getAuth();
+    const id = user?.id ?? user?.email ?? "guest";
+    return `rk_cart_${id}`;
+}
+
 function getCart() {
-    return JSON.parse(localStorage.getItem("rk_cart") || "[]");
+    return JSON.parse(localStorage.getItem(getCartKey()) || "[]");
 }
 
 function saveCart(cart) {
-    localStorage.setItem("rk_cart", JSON.stringify(cart));
+    localStorage.setItem(getCartKey(), JSON.stringify(cart));
     updateCartBadge();
 }
 
@@ -48,21 +66,19 @@ function updateCartBadge() {
     if (badge) badge.textContent = getCart().reduce((s, i) => s + i.qty, 0);
 }
 
-function getAuth() {
+function authHeaders(extra = {}) {
+    const { token } = getAuth();
     return {
-        token: localStorage.getItem("rk_token"),
-        user: JSON.parse(localStorage.getItem("rk_user") || "null")
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...extra
     };
-}
-
-function setAuth(token, user) {
-    localStorage.setItem("rk_token", token);
-    localStorage.setItem("rk_user", JSON.stringify(user));
 }
 
 function logout() {
     localStorage.removeItem("rk_token");
     localStorage.removeItem("rk_user");
+    updateCartBadge();
     location.href = "index.html";
 }
 

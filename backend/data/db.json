@@ -33,29 +33,60 @@
       "description": "Water-resistant everyday backpack with padded laptop compartment."
     }
   ],
-  "users": [],
+  "users": [
+    {
+      "id": 1,
+      "name": "Ram",
+      "email": "ramkumarkumar7779@gmail.com",
+      "passwordHash": "97890cd68cf236a2e4f56f243db6f532f2b192a7644ccde6f3009433f051a271"
+    },
+    {
+      "id": 2,
+      "name": "ram",
+      "email": "ram@gmail.com",
+      "passwordHash": "ef797c8118f02dfb649607dd5d3f8c7623048c9c063d532cc95c5ed7a898a64f"
+    },
+    {
+      "id": 3,
+      "name": "ram",
+      "email": "qwe@gmail.com",
+      "passwordHash": "8bb0cf6eb9b17d0f7d22b456f121257dc1254e1f01665370476383ea776df414"
+    },
+    {
+      "id": 4,
+      "name": "w",
+      "email": "w@gmail.com",
+      "passwordHash": "ef797c8118f02dfb649607dd5d3f8c7623048c9c063d532cc95c5ed7a898a64f"
+    },
+    {
+      "id": 5,
+      "name": "Ram",
+      "email": "sample@gmail.com",
+      "passwordHash": "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92"
+    }
+  ],
   "orders": [
     {
-      "id": 1798215318057,
-      "userId": "guest",
+      "id": 1798303148864,
+      "userId": 5,
       "items": [
         {
-          "id": 3,
-          "name": "Running Shoes",
-          "price": 1799,
+          "id": 2,
+          "name": "Smart Watch",
+          "price": 2499,
           "qty": 1
         }
       ],
       "shipping": {
-        "name": "ramkumar",
-        "phone": "9876543322",
-        "address": "qwertyuizsxdfvb khyfuyrfu 122 hv",
-        "city": "ertyu",
+        "name": "Ram",
+        "phone": "9876543210",
+        "address": "69, North Street, Trichy, Tamilnadu, 621308",
+        "city": "Trichy",
         "pincode": "621308"
       },
-      "total": 1799,
+      "total": 2499,
       "status": "Cancelled",
-      "date": "12/25/2026"
+      "date": "12/26/2026"
     }
   ]
 }
