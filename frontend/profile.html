@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>My Profile - RK Store</title>
+    <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+    <header class="navbar">
+        <a href="index.html" class="brand">RK Store</a>
+        <nav class="nav-links">
+            <a href="index.html">Home</a>
+            <a href="cart.html">Cart (<span id="cart-count">0</span>)</a>
+            <a href="help.html">Help Us</a>
+            <span id="auth-nav"></span>
+        </nav>
+    </header>
+
+    <main class="container">
+        <div class="box" id="profile-info"></div>
+        <div class="box">
+            <h2 style="margin-bottom: 14px;">My Orders</h2>
+            <p id="orders-msg" style="color:#c62828; font-weight:600; margin-bottom:8px;"></p>
+            <div id="orders-list">Loading...</div>
+        </div>
+    </main>
+
+    <script src="js/app.js"></script>
+    <script>
+        let currentOrders = [];
+
+        function escapeHtml(val) {
+            return String(val ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        function setOrdersMsg(text) {
+            const el = document.getElementById("orders-msg");
+            if (el) el.textContent = text || "";
+        }
+
+        function formatShipping(shipping) {
+            if (!shipping || typeof shipping !== "object") return "Not provided";
+            const parts = [
+                shipping.name,
+                shipping.address,
+                [shipping.city, shipping.pincode].filter(Boolean).join(" - ")
+            ].filter(Boolean);
+            return parts.length ? escapeHtml(parts.join(", ")) : "Not provided";
+        }
+
+        function renderItems(items) {
+            if (!Array.isArray(items) || !items.length) {
+                return '<p style="color:#666;">Items not recorded</p>';
+            }
+            return `
+                <div style="margin-top:8px; display:flex; flex-direction:column; gap:10px;">
+                    ${items.map((item) => {
+                        const qty = Number(item.qty) || 1;
+                        const price = Number(item.price) || 0;
+                        const imgSrc = typeof getProductImageUrl === "function"
+                            ? getProductImageUrl(item)
+                            : (item.image || "");
+                        const productHref = item.id != null && item.id !== ""
+                            ? `product.html?id=${encodeURIComponent(item.id)}`
+                            : null;
+                        const imageEl = `<img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(item.name)}" style="width:56px; height:56px; object-fit:cover; border-radius:6px; border:1px solid #e5e7eb;" />`;
+                        const linkedImage = productHref
+                            ? `<a href="${escapeHtml(productHref)}" style="display:inline-flex; flex-shrink:0;">${imageEl}</a>`
+                            : imageEl;
+                        return `
+                            <div style="display:flex; align-items:center; gap:12px;">
+                                ${linkedImage}
+                                <div>
+                                    <div style="font-weight:600;">${escapeHtml(item.name)}</div>
+                                    <div style="color:#555; font-size:14px;">Qty: ${qty} × ₹${price} = ₹${price * qty}</div>
+                                </div>
+                            </div>
+                        `;
+                    }).join("")}
+                </div>
+            `;
+        }
+
+        function mergeOrders(serverOrders, localOrders) {
+            const localMap = new Map();
+            for (const lo of localOrders || []) {
+                localMap.set(String(lo.id), lo);
+            }
+
+            const merged = [];
+            const seen = new Set();
+
+            for (const so of serverOrders || []) {
+                const key = String(so.id);
+                seen.add(key);
+                const lo = localMap.get(key);
+                const status = lo?.status === "Cancelled" || so.status === "Cancelled"
+                    ? "Cancelled"
+                    : (so.status || lo?.status || "Placed");
+                merged.push({ ...lo, ...so, status });
+            }
+
+            for (const lo of localOrders || []) {
+                const key = String(lo.id);
+                if (!seen.has(key)) {
+                    merged.push(lo);
+                }
+            }
+
+            return merged;
+        }
+
+        function renderOrdersList() {
+            const box = document.getElementById("orders-list");
+            if (!currentOrders.length) {
+                box.innerHTML = '<p>No orders yet. <a href="index.html#products-section">Start shopping</a></p>';
+                return;
+            }
+
+            box.innerHTML = currentOrders.map((o) => {
+                const phone = o.shipping?.phone ? escapeHtml(o.shipping.phone) : "Not provided";
+                const status = o.status || "Placed";
+                const isCancelled = status === "Cancelled";
+                const statusColor = isCancelled ? "#c62828" : "#1b5e20";
+
+                return `
+                    <div style="padding:14px 0; border-bottom:1px solid #eee;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                            <div>
+                                <strong>Order #${escapeHtml(o.id)}</strong>
+                                <span style="margin-left:10px; font-weight:600; color:${statusColor};">${escapeHtml(status)}</span>
+                            </div>
+                            <div style="display:flex; align-items:center; gap:10px;">
+                                <span>₹${escapeHtml(o.total)} (${escapeHtml(o.date || "")})</span>
+                                ${isCancelled
+                                    ? ""
+                                    : `<button type="button" class="btn cancel-order-btn" data-order-id="${escapeHtml(o.id)}">Cancel Order</button>`
+                                }
+                            </div>
+                        </div>
+                        <p style="margin-top:6px; color:#444;"><strong>Phone:</strong> ${phone}</p>
+                        <p style="margin-top:4px; color:#444;"><strong>Shipping Address:</strong> ${formatShipping(o.shipping)}</p>
+                        <div style="margin-top:8px;">
+                            <strong>Items:</strong>
+                            ${renderItems(o.items)}
+                        </div>
+                    </div>
+                `;
+            }).join("");
+        }
+
+        async function cancelOrder(orderId, btn) {
+            setOrdersMsg("");
+            if (btn) btn.disabled = true;
+
+            const { token } = getAuth();
+            let updatedOrder = null;
+            let serverFailed = false;
+
+            try {
+                const headers = { "Content-Type": "application/json" };
+                if (token) headers.Authorization = `Bearer ${token}`;
+                const baseUrl = typeof API_BASE !== "undefined" ? API_BASE : "http://localhost:5000/api";
+                const url = `${baseUrl}/orders/${encodeURIComponent(orderId)}/cancel`;
+                const res = await fetch(url, { method: "POST", headers });
+                const data = await res.json().catch(() => ({}));
+                if (res.ok) {
+                    updatedOrder = data.order || null;
+                } else {
+                    serverFailed = true;
+                    setOrdersMsg(`Cancel failed (${res.status}): ${data.message || "Error"}`);
+                }
+            } catch (err) {
+                serverFailed = true;
+                setOrdersMsg(`Network/CORS error: ${err?.message || "Server unreachable"}`);
+            }
+
+            currentOrders = currentOrders.map((o) => {
+                if (String(o.id) !== String(orderId)) return o;
+                return updatedOrder || { ...o, status: "Cancelled" };
+            });
+
+            localStorage.setItem("rk_orders", JSON.stringify(currentOrders));
+            renderOrdersList();
+
+            if (typeof showToast === "function") {
+                showToast(serverFailed ? "Cancelled locally" : "Order cancelled");
+            }
+        }
+
+        document.addEventListener("DOMContentLoaded", async () => {
+            const { token, user } = getAuth();
+            if (!user) {
+                location.href = "auth.html";
+                return;
+            }
+
+            document.getElementById("profile-info").innerHTML = `
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <div>
+                        <h2>${escapeHtml(user.name)}</h2>
+                        <p style="color:#555;">${escapeHtml(user.email || "")}</p>
+                    </div>
+                    <button type="button" class="btn" onclick="logout()">Logout</button>
+                </div>
+            `;
+
+            document.getElementById("orders-list").addEventListener("click", (e) => {
+                const btn = e.target.closest(".cancel-order-btn");
+                if (!btn) return;
+                const orderId = btn.getAttribute("data-order-id");
+                if (orderId) cancelOrder(orderId, btn);
+            });
+
+            const localOrders = JSON.parse(localStorage.getItem("rk_orders") || "[]");
+            currentOrders = localOrders;
+
+            try {
+                const headers = {};
+                if (token) headers.Authorization = `Bearer ${token}`;
+                const baseUrl = typeof API_BASE !== "undefined" ? API_BASE : "http://localhost:5000/api";
+                const res = await fetch(`${baseUrl}/orders`, { headers });
+                if (res.ok) {
+                    const data = await res.json();
+                    if (Array.isArray(data.orders)) {
+                        currentOrders = mergeOrders(data.orders, localOrders);
+                        localStorage.setItem("rk_orders", JSON.stringify(currentOrders));
+                    }
+                }
+            } catch (_) {}
+
+            renderOrdersList();
+        });
+    </script>
+</body>
+</html>

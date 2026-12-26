@@ -1,0 +1,61 @@
+{
+  "products": [
+    {
+      "id": 1,
+      "name": "Wireless Headphones",
+      "price": 1999,
+      "category": "Electronics",
+      "stock": 15,
+      "description": "Over-ear wireless headphones with deep bass and 24-hour battery backup."
+    },
+    {
+      "id": 2,
+      "name": "Smart Watch",
+      "price": 2499,
+      "category": "Wearables",
+      "stock": 10,
+      "description": "Fitness tracking smartwatch with heart-rate monitor and AMOLED display."
+    },
+    {
+      "id": 3,
+      "name": "Running Shoes",
+      "price": 1799,
+      "category": "Footwear",
+      "stock": 20,
+      "description": "Lightweight breathable running shoes built for daily comfort."
+    },
+    {
+      "id": 4,
+      "name": "Travel Backpack",
+      "price": 1299,
+      "category": "Accessories",
+      "stock": 12,
+      "description": "Water-resistant everyday backpack with padded laptop compartment."
+    }
+  ],
+  "users": [],
+  "orders": [
+    {
+      "id": 1798215318057,
+      "userId": "guest",
+      "items": [
+        {
+          "id": 3,
+          "name": "Running Shoes",
+          "price": 1799,
+          "qty": 1
+        }
+      ],
+      "shipping": {
+        "name": "ramkumar",
+        "phone": "9876543322",
+        "address": "qwertyuizsxdfvb khyfuyrfu 122 hv",
+        "city": "ertyu",
+        "pincode": "621308"
+      },
+      "total": 1799,
+      "status": "Cancelled",
+      "date": "12/25/2026"
+    }
+  ]
+}

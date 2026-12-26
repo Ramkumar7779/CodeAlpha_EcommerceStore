@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Help Us - RK Store</title>
+    <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+    <header class="navbar">
+        <a href="index.html" class="brand">RK Store</a>
+        <nav class="nav-links">
+            <a href="index.html">Home</a>
+            <a href="cart.html">Cart (<span id="cart-count">0</span>)</a>
+            <a href="help.html">Help Us</a>
+            <span id="auth-nav"></span>
+        </nav>
+    </header>
+
+    <main class="container">
+        <div class="box">
+            <h2 style="margin-bottom: 12px;">Help Us</h2>
+            <p style="color:#555; margin-bottom: 16px;">
+                Need help with an order, return, or general question? Reach out using the details below or send us a message.
+            </p>
+            <div style="display: grid; gap: 10px;">
+                <p>
+                    <strong>Email:</strong>
+                    <a href="mailto:ramkumarkumar7779@gmail.com">support@rkstore.in</a>
+                </p>
+                <p>  <strong>Whatsapp:</strong>
+                    <a href="https://api.whatsapp.com/send/?phone=919360655633&text&type=phone_number&app_absent=0">click to message</a></p>
+                <p>
+                    <strong>Support Hours:</strong> Mon – Sat, 9:00 AM – 7:00 PM IST
+                </p>
+               
+            </div>
+        </div>
+
+        <div class="box">
+            <h3 style="margin-bottom: 12px;">Send Us a Message</h3>
+            <form id="help-form" novalidate>
+                <label>Full Name</label>
+                <input type="text" id="help-name" placeholder="Enter your name" required />
+
+                <label>Email Address</label>
+                <input type="email" id="help-email" placeholder="Enter your email" required />
+
+                <label>Order ID (Optional)</label>
+                <input type="text" id="help-order-id" placeholder="e.g., 1700000000000" />
+
+                <label>Message</label>
+                <textarea id="help-message" rows="4" placeholder="Describe your issue or question" required></textarea>
+
+                <p id="help-error" style="color: #c62828; font-weight: 600; margin: 6px 0 10px;"></p>
+                <p id="help-success" style="color: #1b5e20; font-weight: 600; margin: 6px 0 10px;"></p>
+
+                <button class="btn btn-blue" type="submit">Submit Request</button>
+            </form>
+        </div>
+    </main>
+
+    <script src="js/app.js"></script>
+    <script>
+        document.getElementById("help-form").addEventListener("submit", (e) => {
+            e.preventDefault();
+            const errEl = document.getElementById("help-error");
+            const okEl = document.getElementById("help-success");
+            errEl.textContent = "";
+            okEl.textContent = "";
+
+            const name = document.getElementById("help-name").value.trim();
+            const email = document.getElementById("help-email").value.trim();
+            const orderId = document.getElementById("help-order-id").value.trim();
+            const message = document.getElementById("help-message").value.trim();
+
+            if (!name || !email || !message) {
+                errEl.textContent = "Please fill in your name, email, and message.";
+                return;
+            }
+
+            const tickets = JSON.parse(localStorage.getItem("rk_support_tickets") || "[]");
+            tickets.unshift({
+                id: Date.now(),
+                name,
+                email,
+                orderId: orderId || "N/A",
+                message,
+                date: new Date().toLocaleDateString()
+            });
+            localStorage.setItem("rk_support_tickets", JSON.stringify(tickets));
+
+            okEl.textContent = "Thank you! Your request has been submitted.";
+            if (typeof showToast === "function") {
+                showToast("Support request submitted");
+            }
+            document.getElementById("help-form").reset();
+        });
+    </script>
+</body>
+</html>

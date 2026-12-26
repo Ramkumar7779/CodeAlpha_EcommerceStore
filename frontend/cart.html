@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cart - RK Store</title>
+    <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+    <header class="navbar">
+        <a href="index.html" class="brand">RK Store</a>
+        <nav class="nav-links">
+            <a href="index.html">Home</a>
+            <a href="cart.html">Cart (<span id="cart-count">0</span>)</a>
+            <a href="help.html">Help Us</a>
+            <span id="auth-nav"></span>
+        </nav>
+    </header>
+
+    <main class="container">
+        <h2 style="margin-bottom: 14px;">My Cart</h2>
+        <div id="cart-box"></div>
+        <div id="checkout-box"></div>
+    </main>
+
+    <script src="js/app.js"></script>
+    <script>
+        function escapeAttr(val) {
+            return String(val ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        function drawCart() {
+            const cartBox = document.getElementById("cart-box");
+            const checkoutBox = document.getElementById("checkout-box");
+            const cart = getCart();
+            const { user } = getAuth();
+
+            if (!cart.length) {
+                cartBox.innerHTML = '<div class="box">Your cart is empty. <a href="index.html#products-section">Browse products</a></div>';
+                checkoutBox.innerHTML = "";
+                return;
+            }
+
+            cartBox.innerHTML = cart.map((item) => `
+                <div class="box" style="display: flex; align-items: center; justify-content: space-between; gap: 16px;">
+                    <div style="display: flex; align-items: center; gap: 14px;">
+                        <img src="${getProductImageUrl(item)}" alt="${escapeAttr(item.name)}" style="width: 80px; height: 80px; object-fit: cover; border-radius: 4px;" />
+                        <div>
+                            <h3>${escapeAttr(item.name)}</h3>
+                            <p class="price">₹${Number(item.price) || 0}</p>
+                        </div>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <button class="btn btn-outline" onclick="updateQty(${item.id}, -1)">-</button>
+                        <span>${Number(item.qty) || 1}</span>
+                        <button class="btn btn-outline" onclick="updateQty(${item.id}, 1)">+</button>
+                        <button class="btn" onclick="removeItem(${item.id})">Remove</button>
+                    </div>
+                </div>
+            `).join("");
+
+            const total = cart.reduce((sum, i) => sum + Number(i.price) * Number(i.qty), 0);
+            const savedAddr = JSON.parse(localStorage.getItem("rk_address") || "{}");
+
+            checkoutBox.innerHTML = `
+                <div class="box">
+                    <h3 style="margin-bottom: 12px;">Delivery Details</h3>
+                    <form id="checkout-form" novalidate>
+                        <label>Full Name</label>
+                        <input type="text" id="ship-name" value="${escapeAttr(savedAddr.name || user?.name || "")}" required />
+                        <label>Phone Number</label>
+                        <input type="tel" id="ship-phone" value="${escapeAttr(savedAddr.phone || "")}" inputmode="numeric" required />
+                        <label>Street / Door No</label>
+                        <textarea id="ship-address" rows="3" required>${escapeAttr(savedAddr.address || "")}</textarea>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                            <div>
+                                <label>City</label>
+                                <input type="text" id="ship-city" value="${escapeAttr(savedAddr.city || "")}" required />
+                            </div>
+                            <div>
+                                <label>Pincode</label>
+                                <input type="text" id="ship-pincode" value="${escapeAttr(savedAddr.pincode || "")}" inputmode="numeric" required />
+                            </div>
+                        </div>
+                        <p id="checkout-error" style="color: #c62828; font-weight: 600; margin: 6px 0 10px;"></p>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px;">
+                            <h3>Total: ₹${total}</h3>
+                            <button class="btn btn-blue" type="submit">Place Order</button>
+                        </div>
+                    </form>
+                </div>
+            `;
+
+            document.getElementById("checkout-form").addEventListener("submit", (e) => {
+                e.preventDefault();
+                placeOrder(cart, total);
+            });
+        }
+
+        function updateQty(id, diff) {
+            const cart = getCart();
+            const found = cart.find((i) => i.id === id);
+            if (!found) return;
+            const next = found.qty + diff;
+            if (next <= 0) {
+                removeItem(id);
+                return;
+            }
+            found.qty = next;
+            saveCart(cart);
+            drawCart();
+        }
+
+        function removeItem(id) {
+            const updated = getCart().filter((i) => i.id !== id);
+            saveCart(updated);
+            drawCart();
+        }
+
+        async function placeOrder(cart, total) {
+            const errEl = document.getElementById("checkout-error");
+            if (errEl) errEl.textContent = "";
+
+            const { token, user } = getAuth();
+            if (!user) {
+                showToast("Please log in first");
+                location.href = "auth.html";
+                return;
+            }
+
+            const name = (document.getElementById("ship-name")?.value || "").trim();
+            const phone = (document.getElementById("ship-phone")?.value || "").replace(/\D/g, "").slice(-10);
+            const address = (document.getElementById("ship-address")?.value || "").trim();
+            const city = (document.getElementById("ship-city")?.value || "").trim();
+            const pincode = (document.getElementById("ship-pincode")?.value || "").replace(/\D/g, "").slice(0, 6);
+
+            const missing = [];
+            if (!name) missing.push("Name");
+            if (phone.length !== 10) missing.push("10-digit Phone");
+            if (!address) missing.push("Address");
+            if (!city) missing.push("City");
+            if (pincode.length !== 6) missing.push("6-digit Pincode");
+
+            if (missing.length) {
+                const msg = "Check: " + missing.join(", ");
+                if (errEl) errEl.textContent = msg;
+                showToast(msg);
+                return;
+            }
+
+            const shipping = { name, phone, address, city, pincode };
+            localStorage.setItem("rk_address", JSON.stringify(shipping));
+
+            const payloadItems = cart.map((i) => ({ id: Number(i.id), qty: Number(i.qty) || 1 }));
+
+            let savedOrder = null;
+            try {
+                const headers = { "Content-Type": "application/json" };
+                if (token) headers.Authorization = `Bearer ${token}`;
+
+                const res = await fetch(`${API_BASE}/orders`, {
+                    method: "POST",
+                    headers,
+                    body: JSON.stringify({ items: payloadItems, shipping })
+                });
+                const data = await res.json();
+                if (res.ok && data.order) {
+                    savedOrder = data.order;
+                } else if (!res.ok) {
+                    const msg = data.message || `Order failed (${res.status})`;
+                    if (errEl) errEl.textContent = msg;
+                    showToast(msg);
+                    return;
+                }
+            } catch (_) {}
+
+            if (!savedOrder) {
+                savedOrder = {
+                    id: Date.now(),
+                    items: cart,
+                    shipping,
+                    total,
+                    date: new Date().toLocaleDateString()
+                };
+            }
+
+            const orders = JSON.parse(localStorage.getItem("rk_orders") || "[]");
+            orders.unshift(savedOrder);
+            localStorage.setItem("rk_orders", JSON.stringify(orders));
+            saveCart([]);
+            showToast("Order placed");
+            location.href = "profile.html";
+        }
+
+        document.addEventListener("DOMContentLoaded", drawCart);
+    </script>
+</body>
+</html>
